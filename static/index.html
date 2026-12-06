@@ -244,6 +244,11 @@ tr.sel td{background:color-mix(in srgb,var(--accent) 10%,transparent)!important}
   <select class="filter" id="fProject" aria-label="Project filter"><option value="">All projects</option></select>
   <label class="hint"><input type="checkbox" id="fMissing"> <span id="fMissingLbl">Missing project or task</span></label>
   <label class="hint"><input type="checkbox" id="hideDone"> Hide Done group</label>
+  <select class="filter" id="fSort" aria-label="Sort items within each group">
+    <option value="priority">Sort: Priority</option>
+    <option value="board">Sort: Board order</option>
+    <option value="start">Sort: Start date</option>
+  </select>
   <span style="flex:1"></span>
   <button class="btn small" id="addGroup">+ Group</button>
   <a class="btn small" href="/api/export/items.csv">Export items CSV</a>
@@ -275,6 +280,8 @@ const VIEWS=[
 let CFG={}, STATUSES=[], PRIORITIES=[], TONE={};
 const L=k=>(CFG.labels&&CFG.labels[k])||k;
 const PAGE=40;
+let sortBy='priority';
+try{sortBy=localStorage.getItem('ws.sort')||'priority'}catch(e){}
 let S={items:[],sessions:[],groups:[]};
 let view='main', basis=null, expanded={}, shown={}, charts=[];
 try{view=localStorage.getItem('ws.view')||'main';basis=localStorage.getItem('ws.reportBasis');expanded=JSON.parse(localStorage.getItem('ws.expanded')||'{}')}catch(e){}
@@ -406,7 +413,13 @@ function renderTable(){
   let keys=[...map.keys()].filter(k=>map.get(k).length);
   if(view==='bytask')keys.sort((a,b)=>map.get(b).length-map.get(a).length);
   const period=['today','thisweek','lastweek','nextweek','lastmonth'].includes(view);
-  if(period)for(const k of keys)map.get(k).sort((a,b)=>(b.start_date||'').localeCompare(a.start_date||'')||(b.start_hour||'').localeCompare(a.start_hour||''));
+  const byStart=(a,b)=>(b.start_date||'').localeCompare(a.start_date||'')||(b.start_hour||'').localeCompare(a.start_hour||'');
+  if(period||sortBy==='start')for(const k of keys)map.get(k).sort(byStart);
+  if(sortBy==='priority'){ // Critical → … → Low, then no priority; equal priorities keep their order (stable sort)
+    const rank=new Map(PRIORITIES.map((p,i)=>[p,i]));
+    const r=it=>rank.has(it.priority)?rank.get(it.priority):PRIORITIES.length;
+    for(const k of keys)map.get(k).sort((a,b)=>r(a)-r(b));
+  }
   if(!keys.length){$('#main').innerHTML='<p class="empty">No items match. Try clearing the search or filters.</p>';return}
   const now=new Date();groupIds={};for(const k of keys)groupIds[view+'|'+k]=map.get(k).map(i=>i.id);
   $('#main').innerHTML=keys.map((k,gi)=>{
@@ -821,6 +834,8 @@ $('#newItem').onclick=async()=>{const grp=CFG.default_group;const it=await api('
 $('#addGroup').onclick=async()=>{const n=prompt('New group name');if(n){await api('POST','/api/groups',{name:n});await load()}};
 let qT;$('#q').oninput=()=>{clearTimeout(qT);qT=setTimeout(render,180)};
 ['#fStatus','#fProject','#hideDone','#fMissing'].forEach(s=>$(s).onchange=render);
+$('#fSort').value=sortBy;
+$('#fSort').onchange=()=>{sortBy=$('#fSort').value;try{localStorage.setItem('ws.sort',sortBy)}catch(e){};render()};
 
 /* ---------- live clock ---------- */
 setInterval(()=>{
